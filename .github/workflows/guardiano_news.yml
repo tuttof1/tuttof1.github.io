@@ -1,0 +1,50 @@
+name: Guardiano News F1
+on:
+  schedule:
+    - cron: "23 6 * * *"
+    - cron: "23 18 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/guardiano_news.yml"
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: guardiano-news
+  cancel-in-progress: false
+jobs:
+  controlla:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: news-pubblico
+          sparse-checkout-cone-mode: true
+      - name: Controlla la catena e la fa ripartire se si e fermata
+        run: |
+          ultimo=$(gh run list --repo "$REPO" --workflow news.yml --limit 1 --json status,createdAt --jq '.[0] | "\(.status) \(.createdAt)"')
+          stato=${ultimo%% *}
+          quando=${ultimo##* }
+          adesso=$(date +%s)
+          eta=$(( (adesso - $(date -d "$quando" +%s)) / 60 ))
+          ripartita=false
+          if [ "$stato" = "completed" ] && [ "$eta" -gt 50 ]; then
+            gh workflow run news.yml --ref main --repo "$REPO"
+            ripartita=true
+          fi
+          printf '{"controllo":"%s","ultimo_giro":"%s","stato_ultimo_giro":"%s","ripartita":%s}\n' "$(date -u +%Y-%m-%dT%H:%M+00:00)" "$quando" "$stato" "$ripartita" > news-pubblico/stato_catena.json
+          cat news-pubblico/stato_catena.json
+      - name: Pubblica lo stato
+        run: |
+          if [ -n "$(git status --porcelain news-pubblico)" ]; then
+            git config user.name "news-bot"
+            git config user.email "news-bot@users.noreply.github.com"
+            git add news-pubblico/stato_catena.json
+            git commit -m "Guardiano News: controllo della catena"
+            git pull --rebase -q origin main
+            git push -q origin HEAD:main
+          fi
