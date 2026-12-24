@@ -10,6 +10,7 @@ on:
 permissions:
   contents: write
   pages: write
+  actions: write
 concurrency:
   group: news-f1
   cancel-in-progress: false
@@ -41,4 +42,10 @@ jobs:
           else
             echo "niente da pubblicare"
           fi
-# prova
+      - name: Si rilancia da solo tra 20 minuti (catena automatica: non dipende dagli orari di GitHub)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sleep 1200
+          gh workflow run news.yml --ref main --repo "${{ github.repository }}"
